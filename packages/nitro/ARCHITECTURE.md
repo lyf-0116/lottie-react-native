@@ -314,16 +314,39 @@ than an ordering rule.
 
 ## 9. Playback and events
 
-**`progress` survives playback start.** iOS folds it into `play(fromProgress:)`. Android
-seeks and then calls `resumeAnimation()`, which continues from the current frame, rather
-than `playAnimation()`, which resets it. v7 Android applied `progress` first and then called
+**`progress` is optional and survives playback start.** It has no JS default; the wrapper
+sends the internal `-1` sentinel when the prop is absent, which native treats as uncontrolled,
+so a width/layout transaction does not silently seek back to `0`. The sentinel is necessary
+because Nitro's optional converter accepts `undefined` but React Native can send `null` when a
+prop is removed. iOS folds an explicit value into `play(fromProgress:)`. Android seeks and
+then calls `resumeAnimation()`, which continues from the current frame, rather than
+`playAnimation()`, which resets it. v7 Android applied `progress` first and then called
 `playAnimation()`. See item 17.
+
+**Playback starts are edge-triggered.** `autoPlay` starts on the first true application, a
+source change, an explicit `progress` change, or the speed transition documented below. It
+does not re-start merely because the animation is currently stopped or paused. That last
+condition was the re-render/width-change restart: every commit that found the animation not
+playing called `play`/`resumeAnimation`, and iOS then used the stored prop as the start point.
+
+**`reset()` consumes the current controlled `progress` until it changes.** The view seeks to
+`0`, but the prop storage cannot be cleared without corrupting later prop diffs. A reset
+therefore records the current explicit value and suppresses re-application while the prop
+still equals it. The next real controlled update resumes normal seeking. Without this, the
+next unrelated transaction (or a source/layer rebuild) restored the pre-reset position.
+
+**`speed: 0 → non-zero` resumes only a run that was already playing.** Setting the speed to
+zero does not create a paused run. If it froze an in-flight animation, returning to a
+non-zero speed continues from the frozen frame on iOS and Android; a speed change alone never
+starts a stopped animation.
 
 **Android's finish latch** is reset in `resumeAnimation()`'s path as well as in
 `onAnimationStart`, because `resumeAnimation()` does not `notifyStart`.
 
 **iOS's `playbackEpoch`** is incremented when a completion is built, which is what enforces
-one emit per run.
+one emit per run. **Android's finish latch starts set**, so a `reset()` on an idle view does
+not turn Lottie's unconditional cancel/end pair into a synthetic finish. It is cleared only
+when a real run is started.
 
 **`onAnimationFinish` emits at most once per run.** lottie-android's
 `LottieValueAnimator.notifyCancel()` unconditionally calls `notifyEnd()` after

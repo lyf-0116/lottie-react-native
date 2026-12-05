@@ -81,6 +81,23 @@ Concretely, changes you may notice:
 - **`speed={0}` no longer emits.** v7 iOS treated it as a pause, which produced a
   spurious cancel.
 
+## Playback props are no longer re-applied on every render
+
+`progress` is uncontrolled when omitted. v7 defaulted it to `0` at runtime, so
+every render looked like a request to seek back to the start. In v8 an omitted
+`progress` stays omitted, and a width/layout-only update does not restart or
+seek the animation.
+
+When `autoPlay` is true, playback starts on mount, a source change, an explicit
+`progress` update, or resuming from `speed={0}`. It no longer starts again
+merely because the animation is currently paused or stopped, which was the
+cause of a paused animation replaying from frame `0` after an unrelated
+re-render.
+
+After `reset()`, the current controlled `progress` value is ignored until it
+changes, so a later unrelated transaction cannot restore the pre-reset
+position. An explicit new `progress` value still takes over immediately.
+
 ## Imperative command behaviour is converged
 
 v7's platforms disagreed; v8 picks one behaviour for both.

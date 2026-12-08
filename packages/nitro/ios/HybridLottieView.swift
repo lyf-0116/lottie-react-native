@@ -41,6 +41,7 @@ class HybridLottieView: HybridLottieViewSpec {
   var sourceDotLottieURI: String?
   var imageAssetsFolder: String?
   var progress: Double?
+  var duration: Double?
   var speed: Double?
   var loop: Bool?
   var autoPlay: Bool?
@@ -79,7 +80,7 @@ class HybridLottieView: HybridLottieViewSpec {
   private var appliedResizeMode: String?
   private var appliedImageAssetsFolder = ""
   private var appliedCacheComposition = true
-  private var appliedProgress: Double = 0
+  private var appliedProgress: Double?
   private var appliedSpeed: Double = 1
   private var appliedLoop = true
   private var appliedAutoPlay = false
@@ -94,6 +95,10 @@ class HybridLottieView: HybridLottieViewSpec {
   private var playbackEpoch: UInt64 = 0
 
   private var sourceJustChanged = false
+  private var sourcePlaybackPending = false
+  private var progressSuppressed = false
+  private var progressAtReset: Double?
+  private var frozenAtSpeedZero = false
 
   override init() {
     super.init()
@@ -129,6 +134,7 @@ class HybridLottieView: HybridLottieViewSpec {
         inFlightLoad?.cancel()
         inFlightLoad = nil
         installedColorKeypaths = []
+        sourcePlaybackPending = nextSource != nil
         apply(source: nextSource)
       } else {
         applyCompositionDependent()
@@ -278,47 +284,113 @@ class HybridLottieView: HybridLottieViewSpec {
   private func applyCompositionDependent() {
     guard animationView.animation != nil else { return }
     withFinishSuppressed {
-      appliedLoop = loop ?? true
-      appliedSpeed = speed ?? 1
-      animationView.loopMode = appliedLoop ? .loop : .playOnce
-      animationView.animationSpeed = CGFloat(appliedSpeed)
+      let nextLoop = loop ?? true
+      if nextLoop != appliedLoop || sourcePlaybackPending || !appliedDidApplyOnce {
+        appliedLoop = nextLoop
+        animationView.loopMode = appliedLoop ? .loop : .playOnce
+      }
+
+      let nextSpeed = effectiveSpeed()
+      if nextSpeed != appliedSpeed || sourcePlaybackPending || !appliedDidApplyOnce {
+        if sourcePlaybackPending {
+          frozenAtSpeedZero = false
+        } else if nextSpeed == 0 {
+          frozenAtSpeedZero = animationView.isAnimationPlaying
+        } else if appliedSpeed != 0 {
+          frozenAtSpeedZero = false
+        }
+        appliedSpeed = nextSpeed
+        animationView.animationSpeed = CGFloat(appliedSpeed)
+      }
 
       reconcileColorFilters()
       applyPlayback()
     }
   }
 
+  private func effectiveSpeed() -> Double {
+    guard let duration, duration > 0,
+          let animation = animationView.animation else {
+      return speed ?? 1
+    }
+    let naturalMilliseconds =
+      (animation.endFrame - animation.startFrame) / animation.framerate * 1000
+    guard naturalMilliseconds > 0 else { return speed ?? 1 }
+    return naturalMilliseconds / duration
+  }
+
   private func applyPlayback() {
     let wantsPlay = autoPlay ?? false
-    let next = progress ?? 0
-    let progressChanged = next != appliedProgress
-    appliedProgress = next
+    let next = effectiveProgress()
+    let previous = appliedProgress
+    let progressChanged = next != previous
+    let autoPlayTurnedOn = wantsPlay
+      && !appliedAutoPlay
+      && !animationView.isAnimationPlaying
+    let shouldStart = wantsPlay
+      && (autoPlayTurnedOn || sourcePlaybackPending || progressChanged)
+    let shouldSeek = next != nil && progressChanged
+    let sourceWasPending = sourcePlaybackPending
 
-    if wantsPlay {
-      let shouldStart = !appliedAutoPlay
-        || progressChanged
-        || sourceJustChanged
-        || !animationView.isAnimationPlaying
-      if shouldStart {
-        let from = next >= 1 ? 0 : next
+    if sourceWasPending {
+      let start = next ?? 0
+      animationView.currentProgress = AnimationProgressTime(start)
+      appliedProgress = next
+      sourcePlaybackPending = false
+    } else if shouldSeek, let next, !shouldStart {
+      animationView.currentProgress = AnimationProgressTime(next)
+      appliedProgress = next
+    } else if next == nil && previous != nil {
+      appliedProgress = nil
+    }
+
+    if shouldStart {
+      let from = next ?? 0
+      let playFrom = from >= 1 ? 0 : from
+      animationView.play(
+        fromProgress: AnimationProgressTime(playFrom),
+        toProgress: 1,
+        loopMode: appliedLoop ? .loop : .playOnce,
+        completion: makeFinishCompletion()
+      )
+      appliedProgress = next
+      frozenAtSpeedZero = false
+    } else if !shouldSeek && frozenAtSpeedZero && appliedSpeed != 0 {
+      let current = animationView.currentProgress
+      if current < 1 {
         animationView.play(
-          fromProgress: AnimationProgressTime(from),
+          fromProgress: AnimationProgressTime(current),
           toProgress: 1,
           loopMode: appliedLoop ? .loop : .playOnce,
           completion: makeFinishCompletion()
         )
       }
-    } else if progressChanged {
-      animationView.currentProgress = AnimationProgressTime(next)
+      frozenAtSpeedZero = false
     }
     appliedAutoPlay = wantsPlay
+  }
+
+  private func effectiveProgress() -> Double? {
+    guard let next = progress, next >= 0 else {
+      progressSuppressed = false
+      progressAtReset = nil
+      return nil
+    }
+    if progressSuppressed {
+      guard next != progressAtReset else { return nil }
+      progressSuppressed = false
+      progressAtReset = nil
+    }
+    return next
   }
 
   private func reconcileColorFilters() {
     let next = (colorFilters ?? []).map {
       ColorFilterSnapshot(keypath: $0.keypath, color: $0.color)
     }
-    guard next != appliedColorFilters || sourceJustChanged || !appliedDidApplyOnce else { return }
+    guard next != appliedColorFilters || sourcePlaybackPending || !appliedDidApplyOnce else {
+      return
+    }
 
     var desired: [AnimationKeypath: UIColor] = [:]
     for filter in next {
@@ -385,6 +457,7 @@ class HybridLottieView: HybridLottieViewSpec {
     let hasRange = startFrame != -1 && endFrame != -1
     onMain { [weak self] in
       guard let self else { return }
+      self.frozenAtSpeedZero = false
       let body = {
         if hasRange {
           self.animationView.play(
@@ -406,12 +479,23 @@ class HybridLottieView: HybridLottieViewSpec {
       guard let self else { return }
       self.animationView.currentProgress = 0
       self.animationView.pause()
-      self.appliedProgress = 0
+      self.frozenAtSpeedZero = false
+      self.appliedAutoPlay = self.autoPlay ?? false
+      if let progress = self.progress, progress >= 0 {
+        self.progressSuppressed = true
+        self.progressAtReset = progress
+        self.appliedProgress = progress
+      } else {
+        self.progressSuppressed = false
+        self.progressAtReset = nil
+        self.appliedProgress = nil
+      }
     }
   }
 
   func pause() throws {
     onMain { [weak self] in
+      self?.frozenAtSpeedZero = false
       self?.animationView.pause()
     }
   }
@@ -419,6 +503,7 @@ class HybridLottieView: HybridLottieViewSpec {
   func resume() throws {
     onMain { [weak self] in
       guard let self else { return }
+      self.frozenAtSpeedZero = false
       self.animationView.play(completion: self.makeFinishCompletion())
     }
   }

@@ -18,6 +18,7 @@ public protocol HybridLottieViewSpec_protocol: HybridObject, HybridView {
   var sourceDotLottieURI: String? { get set }
   var imageAssetsFolder: String? { get set }
   var progress: Double? { get set }
+  var duration: Double? { get set }
   var speed: Double? { get set }
   var loop: Bool? { get set }
   var autoPlay: Bool? { get set }

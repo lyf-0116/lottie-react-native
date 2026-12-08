@@ -30,6 +30,8 @@ namespace margelo::nitro::lottienitro {
       prototype.registerHybridSetter("imageAssetsFolder", &HybridLottieViewSpec::setImageAssetsFolder);
       prototype.registerHybridGetter("progress", &HybridLottieViewSpec::getProgress);
       prototype.registerHybridSetter("progress", &HybridLottieViewSpec::setProgress);
+      prototype.registerHybridGetter("duration", &HybridLottieViewSpec::getDuration);
+      prototype.registerHybridSetter("duration", &HybridLottieViewSpec::setDuration);
       prototype.registerHybridGetter("speed", &HybridLottieViewSpec::getSpeed);
       prototype.registerHybridSetter("speed", &HybridLottieViewSpec::setSpeed);
       prototype.registerHybridGetter("loop", &HybridLottieViewSpec::getLoop);

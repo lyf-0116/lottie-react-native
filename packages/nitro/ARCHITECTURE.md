@@ -18,7 +18,7 @@ anchored to the file and symbol it governs. See the root `AGENTS.md` for the pol
 10. [Colour handling](#10-colour-handling)
 11. [Text filters](#11-text-filters)
 12. [Android registration and JNI](#12-android-registration-and-jni)
-13. [v7 bugs replicated on purpose](#13-v7-bugs-replicated-on-purpose) (items 1–6)
+13. [v7 bugs: fixed and replicated](#13-v7-bugs-fixed-and-replicated) (items 1–6)
 14. [v8-only divergences](#14-v8-only-divergences) (items 7–11)
 15. [Native divergences from v7](#15-native-divergences-from-v7) (items 12–30) · [Commands](#15a-command-divergences-from-v7) (31–36) · [Unrecorded drops](#15b-unrecorded-drops-now-recorded) (37–38)
 16. [Testing status](#16-testing-status)
@@ -153,7 +153,14 @@ string means "absent" to native. See item 8.
 
 **`defaultProps.source = undefined`** — see item 3.
 
-**`speed` from `duration`** — see item 1.
+**`duration` is forwarded unchanged.** The wrapper no longer converts it to an integer
+`speed`; native derives the speed from the loaded composition's frame range and frame rate,
+which is what lets `duration` work for JSON, bundled names, URLs and `.lottie` archives alike.
+See item 1.
+
+**`progress` has no JS default.** An omitted `progress` crosses as the internal `-1`
+sentinel, so a layout-only or theme-only render does not look like a request to seek to `0`.
+See section 9.
 
 **`src/LottieView/utils.ts` — `parsePossibleSources`** annotates `source` as `any` rather
 than leaving it implicit. This package type-checks with `strict: true` (packages/core does
@@ -314,16 +321,47 @@ than an ordering rule.
 
 ## 9. Playback and events
 
-**`progress` survives playback start.** iOS folds it into `play(fromProgress:)`. Android
-seeks and then calls `resumeAnimation()`, which continues from the current frame, rather
-than `playAnimation()`, which resets it. v7 Android applied `progress` first and then called
-`playAnimation()`. See item 17.
+**`progress` is optional and survives playback start.** It has no JS default; the wrapper
+sends the internal `-1` sentinel when the prop is absent, which native treats as uncontrolled,
+so a width/layout or colour-filter transaction does not silently seek back to `0`. The
+sentinel is necessary because Nitro's optional converter accepts `undefined` but React Native
+can send `null` when a prop is removed. iOS folds an explicit value into `play(fromProgress:)`.
+Android seeks and then calls `resumeAnimation()`, which continues from the current frame,
+rather than `playAnimation()`, which resets it. v7 Android applied `progress` first and then
+called `playAnimation()`. See item 17.
+
+**Playback starts are edge-triggered.** `autoPlay` starts on the first true application, a
+source change, an explicit `progress` change, or the speed transition documented below. It
+does not re-start merely because the animation is currently stopped or paused. That last
+condition was the re-render restart: every commit that found the animation not playing called
+`play`/`resumeAnimation()`, and iOS then used the stored prop as the start point. It is also
+why a source that loads later still starts by itself — `sourcePlaybackPending` stays set until
+the composition is available.
+
+**`duration` scales speed against the loaded composition.** Each platform computes the
+composition's natural length (`(endFrame - startFrame) / framerate` on iOS,
+`LottieComposition.duration` on Android) and sets `speed` to `natural / duration`. The division
+is not rounded, so a target longer than the clip slows down instead of rounding to `0`,
+and it applies after any async source finishes loading. See item 1.
+
+**`reset()` consumes the current controlled `progress` until it changes.** The view seeks to
+`0`, but the prop storage cannot be cleared without corrupting later prop diffs. A reset
+therefore records the current explicit value and suppresses re-application while the prop
+still equals it. The next real controlled update resumes normal seeking. Without this, the
+next unrelated transaction restored the pre-reset position.
+
+**`speed: 0 → non-zero` resumes only a run that was already playing.** Setting the speed to
+zero does not create a paused run. If it froze an in-flight animation, returning to a
+non-zero speed continues from the frozen frame on iOS and Android; a speed change alone never
+starts a stopped animation.
 
 **Android's finish latch** is reset in `resumeAnimation()`'s path as well as in
 `onAnimationStart`, because `resumeAnimation()` does not `notifyStart`.
 
 **iOS's `playbackEpoch`** is incremented when a completion is built, which is what enforces
-one emit per run.
+one emit per run. **Android's finish latch starts set**, so a `reset()` on an idle view does
+not turn Lottie's unconditional cancel/end pair into a synthetic finish. It is cleared only
+when a real run is started.
 
 **`onAnimationFinish` emits at most once per run.** lottie-android's
 `LottieValueAnimator.notifyCancel()` unconditionally calls `notifyEnd()` after
@@ -469,17 +507,22 @@ companion object initialiser.
 
 ---
 
-## 13. v7 bugs replicated on purpose
+## 13. v7 bugs: fixed and replicated
 
 Copied verbatim from v7 so v8's public behaviour is identical and upgrading is not a silent
 behavioural change. **They are bugs.** Fix them as a documented breaking change, not quietly.
+Item 1 is the exception: its freeze is a failure mode, so v8 fixes it rather than replicating
+it.
 
-1. **`duration` → `speed` is rounded to an integer.** `src/LottieView/index.tsx`, from
-   `packages/core/src/LottieView/index.tsx`. `Math.round(((op / fr) * 1000) / duration)`
-   quantises the speed, so any `duration` that is not an exact divisor of the natural length
-   is wrong, and any `duration` over twice the natural length rounds to `0` and freezes the
-   animation. Should be a float. It is also gated on `sourceJson`, so `duration` silently
-   does nothing for string, URL and `.lottie` sources.
+1. **`duration` → `speed` was rounded to an integer and gated on `sourceJson`; fixed in v8.**
+   `src/LottieView/index.tsx`, from `packages/core/src/LottieView/index.tsx`, used
+   `Math.round(((op / fr) * 1000) / duration)`. That quantised the speed, so any `duration`
+   that was not an exact divisor of the natural length was wrong, and any `duration` over
+   twice the natural length rounded to `0` and froze the animation. It was also gated on
+   `sourceJson`, so `duration` silently did nothing for string, URL and `.lottie` sources.
+   v8 adds `duration` to `src/LottieView.nitro.ts` and forwards it unchanged; both native
+   implementations compute a fractional speed once the composition is loaded, covering all
+   source kinds. See sections 3 and 9.
 2. **`.lottie` detection is a substring test.** `src/LottieView/utils.ts`, from
    `packages/core/src/LottieView/utils.ts`. `uri.includes('.lottie')` matches
    `https://host/.lottiefiles/a.json`, and misses a real `.lottie` served without that

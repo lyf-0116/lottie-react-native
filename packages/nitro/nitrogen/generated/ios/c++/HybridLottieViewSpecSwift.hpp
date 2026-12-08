@@ -135,6 +135,13 @@ namespace margelo::nitro::lottienitro {
     inline void setProgress(std::optional<double> progress) noexcept override {
       _swiftPart.setProgress(progress);
     }
+    inline std::optional<double> getDuration() noexcept override {
+      auto __result = _swiftPart.getDuration();
+      return __result;
+    }
+    inline void setDuration(std::optional<double> duration) noexcept override {
+      _swiftPart.setDuration(duration);
+    }
     inline std::optional<double> getSpeed() noexcept override {
       auto __result = _swiftPart.getSpeed();
       return __result;

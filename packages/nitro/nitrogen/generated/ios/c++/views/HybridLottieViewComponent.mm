@@ -119,6 +119,11 @@ using namespace margelo::nitro::lottienitro::views;
     swiftPart.setProgress(newViewProps.progress.value);
     newViewProps.progress.isDirty = false;
   }
+  // duration: optional
+  if (newViewProps.duration.isDirty) {
+    swiftPart.setDuration(newViewProps.duration.value);
+    newViewProps.duration.isDirty = false;
+  }
   // speed: optional
   if (newViewProps.speed.isDirty) {
     swiftPart.setSpeed(newViewProps.speed.value);

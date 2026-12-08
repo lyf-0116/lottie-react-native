@@ -69,6 +69,10 @@ void JHybridLottieViewStateUpdater::updateViewProps(jni::alias_ref<jni::JClass> 
     hybridView->setProgress(props->progress.value);
     props->progress.isDirty = false;
   }
+  if (props->duration.isDirty) {
+    hybridView->setDuration(props->duration.value);
+    props->duration.isDirty = false;
+  }
   if (props->speed.isDirty) {
     hybridView->setSpeed(props->speed.value);
     props->speed.isDirty = false;

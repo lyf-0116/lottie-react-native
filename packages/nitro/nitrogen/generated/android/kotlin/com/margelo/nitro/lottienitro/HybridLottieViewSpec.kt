@@ -79,6 +79,12 @@ abstract class HybridLottieViewSpec: HybridView() {
   @get:Keep
   @set:DoNotStrip
   @set:Keep
+  abstract var duration: Double?
+  
+  @get:DoNotStrip
+  @get:Keep
+  @set:DoNotStrip
+  @set:Keep
   abstract var speed: Double?
   
   @get:DoNotStrip

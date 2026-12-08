@@ -106,6 +106,16 @@ namespace margelo::nitro::lottienitro::views {
         throw std::runtime_error(std::string("LottieView.progress: ") + exc.what());
       }
     }()),
+    duration([&]() -> CachedProp<std::optional<double>> {
+      try {
+        const react::RawValue* rawValue = rawProps.at("duration", nullptr, nullptr);
+        if (rawValue == nullptr) return sourceProps.duration;
+        const auto& [runtime, value] = (std::pair<jsi::Runtime*, jsi::Value>)*rawValue;
+        return CachedProp<std::optional<double>>::fromRawValue(*runtime, value, sourceProps.duration);
+      } catch (const std::exception& exc) {
+        throw std::runtime_error(std::string("LottieView.duration: ") + exc.what());
+      }
+    }()),
     speed([&]() -> CachedProp<std::optional<double>> {
       try {
         const react::RawValue* rawValue = rawProps.at("speed", nullptr, nullptr);
@@ -267,6 +277,7 @@ namespace margelo::nitro::lottienitro::views {
       case hashString("sourceDotLottieURI"): return true;
       case hashString("imageAssetsFolder"): return true;
       case hashString("progress"): return true;
+      case hashString("duration"): return true;
       case hashString("speed"): return true;
       case hashString("loop"): return true;
       case hashString("autoPlay"): return true;

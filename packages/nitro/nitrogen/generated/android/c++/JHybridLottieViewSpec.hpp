@@ -66,6 +66,8 @@ namespace margelo::nitro::lottienitro {
     void setImageAssetsFolder(const std::optional<std::string>& imageAssetsFolder) override;
     std::optional<double> getProgress() override;
     void setProgress(std::optional<double> progress) override;
+    std::optional<double> getDuration() override;
+    void setDuration(std::optional<double> duration) override;
     std::optional<double> getSpeed() override;
     void setSpeed(std::optional<double> speed) override;
     std::optional<bool> getLoop() override;

@@ -139,6 +139,15 @@ namespace margelo::nitro::lottienitro {
     static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<jni::JDouble> /* progress */)>("setProgress");
     method(_javaPart, progress.has_value() ? jni::JDouble::valueOf(progress.value()) : nullptr);
   }
+  std::optional<double> JHybridLottieViewSpec::getDuration() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<jni::JDouble>()>("getDuration");
+    auto __result = method(_javaPart);
+    return __result != nullptr ? std::make_optional(__result->value()) : std::nullopt;
+  }
+  void JHybridLottieViewSpec::setDuration(std::optional<double> duration) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<jni::JDouble> /* duration */)>("setDuration");
+    method(_javaPart, duration.has_value() ? jni::JDouble::valueOf(duration.value()) : nullptr);
+  }
   std::optional<double> JHybridLottieViewSpec::getSpeed() {
     static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<jni::JDouble>()>("getSpeed");
     auto __result = method(_javaPart);

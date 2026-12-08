@@ -12,6 +12,7 @@
     "sourceDotLottieURI": true,
     "imageAssetsFolder": true,
     "progress": true,
+    "duration": true,
     "speed": true,
     "loop": true,
     "autoPlay": true,

@@ -45,6 +45,7 @@ class HybridLottieView(
   override var sourceDotLottieURI: String? = null
   override var imageAssetsFolder: String? = null
   override var progress: Double? = null
+  override var duration: Double? = null
   override var speed: Double? = null
   override var loop: Boolean? = null
   override var autoPlay: Boolean? = null
@@ -75,7 +76,7 @@ class HybridLottieView(
   private var appliedScaleType: ImageView.ScaleType? = null
   private var appliedImageAssetsFolder = ""
   private var appliedCacheComposition = true
-  private var appliedProgress = 0f
+  private var appliedProgress: Float? = null
   private var appliedSpeed = 1f
   private var appliedLoop = true
   private var appliedAutoPlay = false
@@ -90,8 +91,12 @@ class HybridLottieView(
   private var loadGeneration = 0L
 
   private var suppressFinishDepth = 0
-  private var finishEmittedForRun = false
+  private var finishEmittedForRun = true
   private var sourceJustChanged = false
+  private var sourcePlaybackPending = false
+  private var progressSuppressed = false
+  private var progressAtReset: Double? = null
+  private var frozenAtSpeedZero = false
 
   private var pendingAttachPlay: View.OnAttachStateChangeListener? = null
 
@@ -158,6 +163,7 @@ class HybridLottieView(
         appliedSource = nextSource
         loadGeneration++
         installedColorKeyPaths = emptyList()
+        sourcePlaybackPending = nextSource != null
         applySource(nextSource)
       } else if (animationView.composition != null) {
         applyCompositionDependent()
@@ -345,17 +351,23 @@ class HybridLottieView(
   private fun applyCompositionDependent() {
     if (animationView.composition == null) return
     withFinishSuppressed {
-      (loop ?: true).let {
-        if (it != appliedLoop || sourceJustChanged || !appliedDidApplyOnce) {
-          animationView.repeatCount = if (it) LottieDrawable.INFINITE else 0
-          appliedLoop = it
-        }
+      val nextLoop = loop ?: true
+      if (nextLoop != appliedLoop || sourcePlaybackPending || !appliedDidApplyOnce) {
+        animationView.repeatCount = if (nextLoop) LottieDrawable.INFINITE else 0
+        appliedLoop = nextLoop
       }
-      (speed ?: 1.0).toFloat().let {
-        if (it != appliedSpeed || sourceJustChanged || !appliedDidApplyOnce) {
-          animationView.speed = it
-          appliedSpeed = it
+
+      val nextSpeed = effectiveSpeed()
+      if (nextSpeed != appliedSpeed || sourcePlaybackPending || !appliedDidApplyOnce) {
+        if (sourcePlaybackPending) {
+          frozenAtSpeedZero = false
+        } else if (nextSpeed == 0f) {
+          frozenAtSpeedZero = animationView.isAnimating
+        } else if (appliedSpeed != 0f) {
+          frozenAtSpeedZero = false
         }
+        appliedSpeed = nextSpeed
+        animationView.speed = appliedSpeed
       }
 
       reconcileColorFilters()
@@ -363,34 +375,73 @@ class HybridLottieView(
     }
   }
 
+  private fun effectiveSpeed(): Float {
+    val targetDuration = duration?.takeIf { it > 0.0 }
+      ?: return (speed ?: 1.0).toFloat()
+    val composition = animationView.composition
+      ?: return (speed ?: 1.0).toFloat()
+    val naturalDuration = composition.duration
+    if (naturalDuration <= 0f) return (speed ?: 1.0).toFloat()
+    return naturalDuration / targetDuration.toFloat()
+  }
+
   private fun applyPlayback() {
     val wantsPlay = autoPlay ?: false
-    val next = (progress ?: 0.0).toFloat()
-    val progressChanged = next != appliedProgress
+    val next = effectiveProgress()
+    val previous = appliedProgress
+    val progressChanged = next != previous
+    val autoPlayTurnedOn = wantsPlay && !appliedAutoPlay && !animationView.isAnimating
+    val shouldStart = wantsPlay &&
+      (autoPlayTurnedOn || sourcePlaybackPending || progressChanged)
+    val shouldSeek = next != null && progressChanged
+    val sourceWasPending = sourcePlaybackPending
 
-    if (progressChanged) {
+    if (sourceWasPending) {
+      animationView.progress = next ?: 0f
+      appliedProgress = next
+      sourcePlaybackPending = false
+    } else if (shouldSeek && !shouldStart && next != null) {
       animationView.progress = next
       appliedProgress = next
+    } else if (next == null && previous != null) {
+      appliedProgress = null
     }
 
-    if (wantsPlay) {
-      val shouldStart = !appliedAutoPlay ||
-        progressChanged ||
-        sourceJustChanged ||
-        !animationView.isAnimating
-      if (shouldStart) {
+    if (shouldStart) {
+      val from = next ?: 0f
+      animationView.progress = if (from >= 1f) 0f else from
+      appliedProgress = next
+      finishEmittedForRun = false
+      animationView.resumeAnimation()
+      frozenAtSpeedZero = false
+    } else if (!shouldSeek && frozenAtSpeedZero && appliedSpeed != 0f) {
+      if (animationView.progress < 1f) {
         finishEmittedForRun = false
         animationView.resumeAnimation()
       }
+      frozenAtSpeedZero = false
     }
     appliedAutoPlay = wantsPlay
+  }
+
+  private fun effectiveProgress(): Float? {
+    val next = progress?.takeIf { it >= 0.0 }
+    if (next == null) {
+      progressSuppressed = false
+      progressAtReset = null
+      return null
+    }
+    if (progressSuppressed && next == progressAtReset) return null
+    progressSuppressed = false
+    progressAtReset = null
+    return next.toFloat()
   }
 
   private fun reconcileColorFilters() {
     val next = (colorFilters ?: emptyArray()).map {
       ColorFilterSnapshot(it.keypath, it.color.toRawBits())
     }
-    if (next == appliedColorFilters && !sourceJustChanged && appliedDidApplyOnce) return
+    if (next == appliedColorFilters && !sourcePlaybackPending && appliedDidApplyOnce) return
 
     val desired = mutableListOf<Pair<KeyPath, Int>>()
     for (filter in next) {
@@ -451,6 +502,7 @@ class HybridLottieView(
   override fun play(startFrame: Double, endFrame: Double) {
     val hasRange = startFrame != -1.0 && endFrame != -1.0
     onUiThread {
+      frozenAtSpeedZero = false
       if (hasRange) {
         animationView.setMinAndMaxFrame(startFrame.toInt(), endFrame.toInt())
       } else {
@@ -479,12 +531,24 @@ class HybridLottieView(
     onUiThread {
       animationView.cancelAnimation()
       animationView.progress = 0f
-      appliedProgress = 0f
+      frozenAtSpeedZero = false
+      appliedAutoPlay = autoPlay ?: false
+      val resetProgress = progress?.takeIf { it >= 0.0 }
+      if (resetProgress != null) {
+        progressSuppressed = true
+        progressAtReset = resetProgress
+        appliedProgress = resetProgress.toFloat()
+      } else {
+        progressSuppressed = false
+        progressAtReset = null
+        appliedProgress = null
+      }
     }
   }
 
   override fun pause() {
     onUiThread {
+      frozenAtSpeedZero = false
       animationView.pauseAnimation()
       emitFinish(true)
     }
@@ -492,6 +556,7 @@ class HybridLottieView(
 
   override fun resume() {
     onUiThread {
+      frozenAtSpeedZero = false
       finishEmittedForRun = false
       animationView.resumeAnimation()
     }

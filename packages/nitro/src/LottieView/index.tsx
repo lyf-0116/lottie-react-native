@@ -37,7 +37,6 @@ function processColorFilters(
 
 const defaultProps: Props = {
   source: undefined as unknown as Props['source'],
-  progress: 0,
   speed: 1,
   loop: true,
   autoPlay: false,
@@ -106,7 +105,9 @@ export class LottieView extends React.PureComponent<Props, {}> {
       style,
       source,
       autoPlay,
+      progress,
       duration,
+      speed,
       colorFilters,
       textFiltersAndroid,
       textFiltersIOS,
@@ -119,13 +120,6 @@ export class LottieView extends React.PureComponent<Props, {}> {
     } = this.props;
 
     const sources = parsePossibleSources(source);
-
-    const speed =
-      duration && sources!.sourceJson && (source as any).fr
-        ? Math.round(
-            (((source as any).op / (source as any).fr) * 1000) / duration,
-          )
-        : this.props.speed;
 
     return (
       <NativeLottieView
@@ -141,6 +135,8 @@ export class LottieView extends React.PureComponent<Props, {}> {
         colorFilters={processColorFilters(colorFilters)}
         textFiltersAndroid={textFiltersAndroid}
         textFiltersIOS={textFiltersIOS}
+        progress={progress ?? -1}
+        duration={duration ?? -1}
         speed={speed}
         style={style}
         onAnimationFinish={this.onAnimationFinish}

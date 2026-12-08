@@ -35,6 +35,7 @@ export interface NativeLottieViewProps extends HybridViewProps {
   imageAssetsFolder?: string;
 
   progress?: number;
+  duration?: number;
   speed?: number;
 
   loop?: boolean;

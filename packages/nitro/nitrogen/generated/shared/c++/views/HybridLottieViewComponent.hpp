@@ -56,6 +56,7 @@ namespace margelo::nitro::lottienitro::views {
     CachedProp<std::optional<std::string>> sourceDotLottieURI;
     CachedProp<std::optional<std::string>> imageAssetsFolder;
     CachedProp<std::optional<double>> progress;
+    CachedProp<std::optional<double>> duration;
     CachedProp<std::optional<double>> speed;
     CachedProp<std::optional<bool>> loop;
     CachedProp<std::optional<bool>> autoPlay;

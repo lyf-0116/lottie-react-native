@@ -77,6 +77,8 @@ namespace margelo::nitro::lottienitro {
       virtual void setImageAssetsFolder(const std::optional<std::string>& imageAssetsFolder) = 0;
       virtual std::optional<double> getProgress() = 0;
       virtual void setProgress(std::optional<double> progress) = 0;
+      virtual std::optional<double> getDuration() = 0;
+      virtual void setDuration(std::optional<double> duration) = 0;
       virtual std::optional<double> getSpeed() = 0;
       virtual void setSpeed(std::optional<double> speed) = 0;
       virtual std::optional<bool> getLoop() = 0;
